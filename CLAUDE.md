@@ -751,7 +751,8 @@ from Google or by writing its point onto an unplaced row.
   the place: within 0.25 mi of a placed row, 6 mi of the town centre of an unplaced one. An
   `OPERATIONAL` listing wins over a closed one of the same name (a place that moved leaves its old
   listing behind). 150 rows a tap (`GOOGLE_RUN`), never-checked rows first, then the longest ago
-  (`googleRows`), so repeated taps sweep the whole list and then start over. Every row asked about
+  (`googleRows`), so repeated taps sweep the whole list and then start over (**changed
+  2026.12.03-1**: a checked row is not due again for 30 days — see the last section). Every row asked about
   gets `Checked`, found or not. Places Google lists as `CLOSED_PERMANENTLY` are **named in one
   confirm** and only then marked `closed (Google Maps, Mon YYYY)` — a wrong match would turn a
   live place into a read-only record. Closed rows and unplaced chains are not asked about.
@@ -773,7 +774,7 @@ card is still required by Google to issue the key.
 page with a dummy key: a readable 400 `API_KEY_INVALID`, not a blocked request). The legacy
 `maps.googleapis.com/maps/api/place/…` endpoints do not; do not use them.
 
-**Not yet run against a real key** — none existed when this was built. The request and response
+**Not yet run against a real key** (it since has been — 2026-11-13/14, see the last section) — none existed when this was built. The request and response
 shapes are from Google's reference (periods `{open:{day,hour,minute},close:{…}}`, day 0 =
 Sunday; always-open is one period opening Sunday 0:00 with no close; `BusinessStatus` enum),
 and the tests stub them (`app({ google, googleKey })`). The first real run is the test.
@@ -825,3 +826,46 @@ billing account cannot change a quota. No caps during the trial — it cannot be
 are to be set (150 and 30) on the day the account is upgraded to paid, about mid-February 2027.
 Google asked for a one-time $30 prepayment before the billing account would go active (its
 docs: refunded if unused when the account is closed); whether it was paid is not recorded here.
+
+## Google: the loop stopped, the misses listed (2026.12.03-1)
+
+**What happened on 2026-11-13/14.** The first runs with the user's key worked, so the request
+and response shapes above are confirmed against the real API. The sweep was finished inside two
+days: on 2026-11-14 every one of the 2,062 eligible open rows carried a `Checked` stamp —
+1,731 with a `Place ID`, 331 without — and 76 rows had been marked `closed (Google Maps, Nov 2026)`.
+The user kept tapping *Check 150 with Google* and reported "the same response 127/23 and no
+updates". Nothing was failing. `googleRows()` treated every open row as due, so the button never
+read *Nothing to check*; each tap asked again about the 150 rows checked longest ago, and since
+about 16% of the list does not match, every batch came out near the same split. A re-check
+rewrites only the stamp, so nothing visible changed, and each tap spent 150 Text Search Pro
+requests. Put to the user on 2026-11-14 as two fixes; answered "go" on 2026-12-03.
+
+**Due means new or stale.** `googleDue(v)`: no day in `Checked`, or one more than
+`GOOGLE_AGAIN_DAYS` (30) days before today, Pacific. `googleRows()` keeps its order (never asked
+first, then longest ago) but only holds due rows, so the button reads *Nothing to check* and is
+disabled until a place is added, renamed (that clears `Checked`) or its check goes stale. The
+rows stamped 2026-11-13 come due on 2026-12-14; a full re-sweep is about 2,070 requests, a month
+apart, inside the 5,000. Do not make every row due again.
+
+**Not matched on Google Maps.** The data check has a line for rows that were asked about and
+have no `Place ID` (`offGoogle`), and under the buttons `#diagMisses`: *show the N not matched on
+Google Maps*, closed until tapped (`showMisses`). Each row has two actions:
+
+- **open** — the place's own sheet, which already has Edit and *mark as closed*. A rename or a new
+  Location clears `Place ID` and `Checked`, so the next *Check with Google* asks about it by itself.
+- **ask again** — one Text Search (`askGoogle`, the request half of what `findOnGoogle` was;
+  `googleMatch` is the rule). A listing that now passes the rule is kept straight away. If none
+  does, the row gets today's stamp and shows what Google returned — name, distance from where
+  the row sits, status — each with **this is it**, which keeps that listing's ID (`keepGoogle`);
+  if Google has it as permanently closed a confirm offers to mark the row
+  `closed (Google Maps, Mon YYYY)`, as the sweep does. Those listings are Google's content: they
+  sit in `missSaid` for the visit and are never written to the workbook or the device.
+
+State of the live workbook on 2026-12-03, before any new run: 2,311 venues; 2,069 eligible —
+1,717 with a `Place ID`, 328 asked and not matched, 24 never asked (added since the sweep).
+**Why the 328 miss has not been examined**: the key is only on the user's device, so no request
+could be made from a session. From the names, some are spelling ("Cheezy's Artisn Pizza"), some
+are likely listed under another name or more than a quarter mile from the row's point, and some
+are probably closed places whose listing is gone. The list is how the user finds out.
+
+Tests: 170 checks.

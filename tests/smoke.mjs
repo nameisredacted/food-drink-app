@@ -1261,6 +1261,52 @@ const check = (name, fn) => {
   check('google: the run says what it did', () => {
     if(!/^4 found on Google Maps, 2 not matched, 1 marked closed\.$/.test(a.state.alerted || '')) throw new Error(a.state.alerted);
   });
+  /* ---------- the loop, and the misses (2026.12.03-1) ---------- */
+  check('google: once every place has been asked the button has nothing to offer', () => {
+    if(!a.$('diagGoogle').disabled || a.$('diagGoogle').textContent !== 'Nothing to check') throw new Error(a.$('diagGoogle').textContent);
+  });
+  check('google: a place is due again only when its last check is more than 30 days old', () => {
+    const ago = n => a.w.eval(`new Date(Date.parse(todayPacific() + 'T00:00:00Z') - ${n} * 86400000).toISOString().slice(0, 10)`);
+    const due = t => a.w.eval(`googleDue({ checked: ${JSON.stringify(t)} })`);
+    if(!due('')) throw new Error('a place never asked about is not due');
+    if(due('checked ' + ago(0)) || due('checked ' + ago(30))) throw new Error('asked again inside 30 days');
+    if(!due('checked ' + ago(31))) throw new Error('not due after 31 days');
+  });
+  const misses = () => [...a.$('diagMisses').querySelectorAll('.gmiss')];
+  const miss = name => misses().find(x => x.textContent.startsWith(name));
+  const act = (name, what) => miss(name).querySelector(`a[data-act="${what}"]`);
+  check('data check: the places Google did not match are counted, and listed only when asked for', () => {
+    if(!/show the 2 not matched on Google Maps/.test(a.$('diagMisses').textContent)) throw new Error(a.$('diagMisses').textContent);
+    if(misses().length) throw new Error('listed without being asked');
+  });
+  a.click(a.$('gmToggle'));
+  check('data check: the list names them - not the found, the closed or the never asked', () => {
+    const names = misses().map(x => x.firstChild.firstChild.textContent.trim());
+    if(names.join('|') !== 'Thai House|Far Away') throw new Error(names.join('|'));
+  });
+  a.click(act('Thai House', 'ask')); await a.settle(300);
+  check('data check: asking again is one request, and shows what Google returned when the rule finds no match', () => {
+    if(a.state.google.length !== 7) throw new Error(a.state.google.length + ' requests');
+    const t = miss('Thai House').querySelector('.gm-said').textContent;
+    if(!/Lers Ros Thai — under 0\.1 mi — operating/.test(t)) throw new Error(t);
+    if(r('Thai House')[14] !== '') throw new Error('taken without being asked');
+  });
+  check('data check: what Google returned is kept nowhere', () => {
+    const stored = Object.keys(a.w.localStorage).map(k => a.w.localStorage.getItem(k)).join(' ');
+    if(/Lers Ros/.test(JSON.stringify(a.state.venues)) || /Lers Ros/.test(stored)) throw new Error('a listing was stored');
+  });
+  a.click(act('Thai House', 'use')); await a.settle(300);
+  check('data check: "this is it" keeps that listing\'s ID, asks nothing more, and the row leaves the list', () => {
+    if(r('Thai House')[14] !== 'g-lers') throw new Error(String(r('Thai House')[14]));
+    if(a.state.google.length !== 7) throw new Error(a.state.google.length + ' requests');
+    if(misses().length !== 1 || !/the 1 not matched/.test(a.$('diagMisses').textContent)) throw new Error(a.$('diagMisses').textContent);
+  });
+  a.click(act('Far Away', 'open'));
+  check('data check: open goes to the place\'s own sheet, where Edit and mark as closed are', () => {
+    if(a.$('diagSheet').classList.contains('open') || !a.$('detailSheet').classList.contains('open')) throw new Error('wrong sheet');
+    if(!/Far Away/.test(a.$('detailContent').textContent) || !a.$('closedToggle') || !a.$('editBtn')) throw new Error(a.$('detailContent').textContent);
+  });
+  a.w.eval('closeDetail(); openDiag()');
   check('google: the key is not written anywhere but this device', () => {
     if(JSON.stringify(a.state.venues).includes('key-on-this-device') || JSON.stringify(a.state.calls).includes('key-on-this-device')) throw new Error('key in the workbook');
     if((a.w.localStorage.getItem('eatdrink.snapshot') || '').includes('key-on-this-device')) throw new Error('key in the saved copy');
@@ -1295,6 +1341,70 @@ const check = (name, fn) => {
   a.w.eval("closeDiag()"); a.w.eval('openDiag()');
   check('google: the place not reached is first in line next time', () => {
     if(a.w.eval('googleRows()[0].name') !== 'C Three') throw new Error(a.w.eval('googleRows()[0].name'));
+  });
+}
+{
+  // asked before and not matched: the ways asking again can end
+  const day = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+  const row = (name, lat, id = '') =>
+    [name, 'Food', 'San Francisco, CA', '', '', '', '', '1 St', lat, '-122.4374', 'exact', '', '', '', id, 'checked ' + day];
+  const g = (id, name, lat, status = 'OPERATIONAL') =>
+    ({ id, displayName: { text: name }, location: { latitude: lat, longitude: -122.4374 }, businessStatus: status });
+  let quota = false;
+  const a = app({ googleKey: 'k',
+    venues: [row('Renamed Since', '37.7700'), row('Shut Shop', '37.7800'), row('Nothing There', '37.7900'), row('Found Already', '37.7600', 'g-have')],
+    google: (kind, arg) => quota ? 429
+      : /^Renamed Since/.test(arg.textQuery) ? { places: [g('g-ren', 'Renamed Since', 37.7700)] }
+      : /^Shut Shop/.test(arg.textQuery) ? { places: [g('g-shut', 'The Old Shop', 37.7800, 'CLOSED_PERMANENTLY')] }
+      : { places: [] } });
+  await a.settle(300);
+  a.w.eval('showMisses = true; openDiag()');
+  const r = name => a.state.venues.find(x => x[0] === name);
+  const misses = () => [...a.$('diagMisses').querySelectorAll('.gmiss')];
+  const miss = name => misses().find(x => x.textContent.startsWith(name));
+  const act = (name, what) => miss(name).querySelector(`a[data-act="${what}"]`);
+  const today = a.w.eval('todayPacific()');
+  check('google: a list checked five days ago offers nothing, and its three misses are listed', () => {
+    if(a.$('diagGoogle').textContent !== 'Nothing to check' || !a.$('diagGoogle').disabled) throw new Error(a.$('diagGoogle').textContent);
+    if(misses().length !== 3 || miss('Found Already')) throw new Error(misses().map(x => x.textContent).join(' / '));
+    if(a.state.google.length) throw new Error('asked without a tap');
+  });
+  a.click(act('Renamed Since', 'ask')); await a.settle(300);
+  check('data check: asked again, a place that now passes the rule is kept straight away', () => {
+    if(r('Renamed Since')[14] !== 'g-ren' || r('Renamed Since')[15] !== 'checked ' + today) throw new Error(r('Renamed Since').slice(14).join('|'));
+    if(a.state.google.length !== 1 || misses().length !== 2) throw new Error(a.state.google.length + ' requests, ' + misses().length + ' listed');
+  });
+  a.click(act('Shut Shop', 'ask')); await a.settle(300);
+  check('data check: a listing of another name is shown with its status and nothing is written but the day', () => {
+    if(!/The Old Shop — under 0\.1 mi — permanently closed/.test(miss('Shut Shop').querySelector('.gm-said').textContent)) throw new Error(miss('Shut Shop').textContent);
+    if(r('Shut Shop')[14] !== '' || r('Shut Shop')[12] !== '' || r('Shut Shop')[15] !== 'checked ' + today) throw new Error(r('Shut Shop').slice(12).join('|'));
+  });
+  a.click(act('Shut Shop', 'use')); await a.settle(300);
+  check('data check: taking a listing Google has as permanently closed marks the place, after asking', () => {
+    if(r('Shut Shop')[14] !== 'g-shut' || !/^closed \(Google Maps, \w+ \d{4}\)$/.test(r('Shut Shop')[12])) throw new Error(r('Shut Shop').slice(12).join('|'));
+    if(misses().length !== 1) throw new Error(misses().length + ' listed');
+  });
+  a.click(act('Nothing There', 'ask')); await a.settle(300);
+  check('data check: when Google has nothing the row says so and stays on the list', () => {
+    if(!/returned nothing for this name here/.test(miss('Nothing There').querySelector('.gm-said').textContent)) throw new Error(miss('Nothing There').textContent);
+    if(r('Nothing There')[14] !== '' || r('Nothing There')[15] !== 'checked ' + today) throw new Error(r('Nothing There').slice(14).join('|'));
+  });
+  quota = true; a.state.alerted = ''; const wrote = a.state.calls.length;
+  a.click(act('Nothing There', 'ask')); await a.settle(300);
+  check('data check: out of allowance, asking again says so and writes nothing', () => {
+    if(!/allowance for today is used up/.test(a.state.alerted || '')) throw new Error(a.state.alerted);
+    if(a.state.calls.length !== wrote) throw new Error('wrote a row');
+  });
+}
+{
+  // no key on this device: the list still shows, asking does not
+  const a = app({ venues: [['No Key Cafe', 'Food', 'San Francisco, CA', '', '', '', '', '1 St', '37.77', '-122.43', 'exact', '', '', '', '', 'checked 2026-11-13']] });
+  await a.settle(300);
+  a.w.eval('showMisses = true; openDiag()');
+  a.click(a.$('diagMisses').querySelector('a[data-act="ask"]')); await a.settle(200);
+  check('data check: without a key, asking again asks nothing and says why', () => {
+    if(a.state.google.length) throw new Error(a.state.google.length + ' requests');
+    if(!/needs the key/.test(a.state.alerted || '')) throw new Error(a.state.alerted);
   });
 }
 {

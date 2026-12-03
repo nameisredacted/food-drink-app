@@ -74,6 +74,12 @@
   .chip.near{background:#2b4c7a;color:#dce8f7;border-color:#3a6296;font-weight:600;}
   .dist{color:var(--accent);font-size:12px;margin-left:6px;}
   #diagSheet .btnrow .btn{flex:1 1 40%;}
+  #diagMisses{margin-top:14px;}
+  #diagMisses a{color:var(--accent);cursor:pointer;text-decoration:none;}
+  .gmiss{border-bottom:1px solid #ececec;padding:8px 0;}
+  .gmiss .gm-sub{color:#999;font-size:12px;}
+  .gmiss .gm-acts, .gmiss .gm-said{font-size:12px;margin-top:3px;}
+  .gmiss .gm-said{color:var(--muted);}
   .hrs{font-size:12px;margin-left:6px;color:var(--muted);}
   .hrs.open{color:var(--good);}
   .hrsrow{display:flex;justify-content:space-between;gap:16px;font-size:14px;padding:2px 0;max-width:280px;}
@@ -343,6 +349,7 @@ select.on{color:#111;font-weight:700;}
     <button class="btn ghost" id="diagGoogle">Check with Google</button>
     <button class="btn ghost" id="diagGoogleKey">Set Google key</button>
   </div>
+  <div id="diagMisses"></div>
 </div>
 
 <div class="sheet" id="logSheet">
@@ -419,7 +426,7 @@ select.on{color:#111;font-weight:700;}
 
 <script>
 /* ====== CONFIG ====== */
-const APP_VERSION = "2026.11.12-6";
+const APP_VERSION = "2026.12.03-1";
 const MSAL_CLIENT_ID = "7175d0f0-c775-4157-87de-0d85914a1350";
 const REDIRECT_URI = "https://nameisredacted.github.io/food-drink-app/";
 const GRAPH_SCOPES = ["Files.ReadWrite", "User.Read"];
@@ -1172,11 +1179,24 @@ function todayPacific(){
 function monthPacific(){
   return new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', year: 'numeric' }).format(new Date());
 }
-/* who is due a check: never asked first, then the longest ago. A row needs
-   something to be found by - its own point, or a town. */
+/* who is due a check: a place never asked about, or one last asked about more than
+   GOOGLE_AGAIN_DAYS ago - never asked first, then the longest ago. A row needs
+   something to be found by - its own point, or a town.
+   Until 2026.12.03-1 every open row was always due, so once the list had been swept
+   each tap asked Google again about 150 places it had already checked. */
 const GOOGLE_RUN = 150;          // a tap's worth; the daily cap on the key is the real limit
+const GOOGLE_AGAIN_DAYS = 30;
+function checkedDay(v){
+  const m = /\d{4}-\d{2}-\d{2}/.exec(String((v && v.checked) || ''));
+  return m ? m[0] : '';
+}
+function googleDue(v){
+  const day = checkedDay(v);
+  if(!day) return true;
+  return (Date.parse(todayPacific() + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000 > GOOGLE_AGAIN_DAYS;
+}
 function googleRows(){
-  return liveVenues().filter(v => !isClosed(v)
+  return liveVenues().filter(v => !isClosed(v) && googleDue(v)
       && (isPlaced(v) || (!isChain(v) && !isPseudoLocation(v.location) && !!locCentroids.get(normTxt(v.location || '')))))
     .sort((x, y) => String(x.checked || '').localeCompare(String(y.checked || '')));
 }
@@ -1185,7 +1205,10 @@ function googleRows(){
    row, within 6 miles of the town centre of one that is not. A listing that is
    open wins over a closed one of the same name (a place that moved leaves its old
    listing behind). */
-async function findOnGoogle(v){
+/* askGoogle: one Text Search, and for each listing that came back its name, how far
+   it is from where the row sits, and whether it passes the rule (`ok`). null when the
+   row has nothing to be found by. */
+async function askGoogle(v){
   const placed = isPlaced(v);
   const c = placed ? ownCoords(v) : locCentroids.get(normTxt(v.location || ''));
   if(!c) return null;
@@ -1195,14 +1218,21 @@ async function findOnGoogle(v){
     locationBias: { circle: { center: { latitude: c.lat, longitude: c.lng }, radius: placed ? 1500 : 15000 } }
   });
   const bare = k => k.replace(/^the /, ''), mine = bare(placeKey(v.name));
-  if(!mine) return null;
-  const hits = ((d && d.places) || []).filter(p => {
-    const theirs = bare(placeKey((p.displayName && p.displayName.text) || ''));
-    if(!theirs || !p.id || !p.location) return false;
-    if(!((theirs + ' ').indexOf(mine + ' ') === 0 || (mine + ' ').indexOf(theirs + ' ') === 0)) return false;
-    return haversine(c.lat, c.lng, p.location.latitude, p.location.longitude) <= (placed ? 0.25 : 6);
-  }).map(p => ({ id: p.id, status: p.businessStatus || '' }));
+  return ((d && d.places) || []).filter(p => p && p.id && p.location).map(p => {
+    const name = (p.displayName && p.displayName.text) || '';
+    const theirs = bare(placeKey(name));
+    const miles = haversine(c.lat, c.lng, p.location.latitude, p.location.longitude);
+    const sameName = !!mine && !!theirs &&
+      ((theirs + ' ').indexOf(mine + ' ') === 0 || (mine + ' ').indexOf(theirs + ' ') === 0);
+    return { id: p.id, name, miles, status: p.businessStatus || '', ok: sameName && miles <= (placed ? 0.25 : 6) };
+  });
+}
+function googleMatch(got){
+  const hits = (got || []).filter(p => p.ok);
   return hits.find(h => h.status === 'OPERATIONAL') || hits[0] || null;
+}
+async function findOnGoogle(v){
+  return googleMatch(await askGoogle(v));
 }
 
 
@@ -2928,13 +2958,15 @@ function findDataIssues(){
   const unplaced = liveVenues().filter(v => !isClosed(v) && !isChain(v) && !isPlaced(v));
   const withHours = liveVenues().filter(v => !isClosed(v) && String(v.hours || '').trim());
   const onGoogle = liveVenues().filter(v => !isClosed(v) && String(v.placeId || '').trim());
+  // asked about, and Google had nothing that passed the rule
+  const offGoogle = liveVenues().filter(v => !isClosed(v) && checkedDay(v) && !String(v.placeId || '').trim());
   const unchained = unmarkedChainRows();
   const dupeGroups = duplicateGroups();
   const umbrellas = chainUmbrellaRows();
   const strays = strayLogRows();
   const noAddress = noAddressRows();
   const lookups = lookupRows();
-  return { dupes, falseFlags, missingFlags, noGeo, unplaced, withHours, onGoogle, unchained, dupeGroups, umbrellas, strays, noAddress, lookups };
+  return { dupes, falseFlags, missingFlags, noGeo, unplaced, withHours, onGoogle, offGoogle, unchained, dupeGroups, umbrellas, strays, noAddress, lookups };
 }
 function renderDiag(){
   const d = findDataIssues();
@@ -2963,6 +2995,8 @@ function renderDiag(){
     line(d.onGoogle.length, 'Found on Google Maps', googleKey()
       ? 'their hours are read live when a place is opened'
       : 'no Google key on this device') +
+    line(d.offGoogle.length, 'Not matched on Google Maps',
+         d.offGoogle.length ? 'no live hours or closure check for these — listed under the buttons' : '') +
     line(d.unchained.length, 'Multi-location places not marked as a chain', sample(d.unchained)) +
     line(venues.filter(isClosed).length, 'Marked closed', 'kept on the list, in red, read-only');
   const btn = document.getElementById('diagFixFlags');
@@ -2992,6 +3026,7 @@ function renderDiag(){
     gbtn.textContent = !googleKey() ? 'Check with Google (needs a key)' : due ? 'Check ' + due + ' with Google' : 'Nothing to check';
     gbtn.disabled = !due;
   }
+  renderMisses(d.offGoogle);
   const lbtn = document.getElementById('diagLookup');
   if(!lookupRun){
     const lk = d.lookups.length;
@@ -3381,6 +3416,99 @@ document.getElementById('diagGoogleKey').addEventListener('click', () => {
   if(k === null || !k.trim()) return;
   setGoogleKey(/^remove$/i.test(k.trim()) ? '' : k.trim());
   renderDiag();
+});
+/* ====== Not matched on Google Maps ======
+   Rows the check asked about and found nothing for: they get no live hours and a
+   closure there is never seen. The list is closed until asked for. Each row can be
+   opened (its sheet has Edit and "mark as closed"; a rename is asked about again by
+   itself) or asked about again, one request. When the rule still finds no match, what
+   Google returned is shown - name, distance, status - and any one can be taken as the
+   place ("this is it"). Those listings are Google's: they live in missSaid for this
+   visit only and only the ID of one that is taken is kept. */
+let showMisses = false, missList = [];
+const missSaid = new Map();                       // row key -> listings, or [] / null
+const missKey = v => vKey(v) + '\u0000' + v.index;
+function missStatus(s){
+  return s === 'CLOSED_PERMANENTLY' ? 'permanently closed' : s === 'CLOSED_TEMPORARILY' ? 'temporarily closed'
+       : s === 'OPERATIONAL' ? 'operating' : '';
+}
+function missSaidHtml(v, i){
+  if(!missSaid.has(missKey(v))) return '';
+  const got = missSaid.get(missKey(v));
+  if(got === null) return 'Nothing to search around: this place has no point and no town.';
+  if(!got.length) return 'Google Maps returned nothing for this name here.';
+  return 'Google Maps returned: ' + got.map((p, j) =>
+    '<div>' + escapeHtml(p.name || '(no name)') + ' — ' + (p.miles < 0.1 ? 'under 0.1' : p.miles.toFixed(1)) + ' mi' +
+    (missStatus(p.status) ? ' — ' + missStatus(p.status) : '') +
+    ' · <a data-act="use" data-i="' + i + '" data-j="' + j + '">this is it</a></div>').join('');
+}
+function renderMisses(list){
+  missList = list || [];
+  const box = document.getElementById('diagMisses');
+  if(!missList.length){ box.innerHTML = ''; return; }
+  box.innerHTML = '<a id="gmToggle" data-act="toggle">' + (showMisses ? 'hide' : 'show') + ' the ' + missList.length +
+    ' not matched on Google Maps</a>' +
+    (showMisses ? missList.map((v, i) =>
+      '<div class="gmiss"><div>' + escapeHtml(v.name || '') + ' <span class="gm-sub">' +
+        escapeHtml(String(v.address || '').trim() || v.location || '') + '</span></div>' +
+      '<div class="gm-acts"><a data-act="ask" data-i="' + i + '">ask again</a> · <a data-act="open" data-i="' + i + '">open</a></div>' +
+      '<div class="gm-said">' + missSaidHtml(v, i) + '</div></div>').join('') : '');
+}
+/* keep one of Google's listings as this row's place: the ID and today's stamp, and -
+   asked first - the closure if Google lists it as gone for good */
+async function keepGoogle(v, p){
+  if(!await ensureGoogleColumns()) return;
+  const cur = await liveRow(v);
+  if(cur && !isClosed(cur)){
+    const rec = Object.assign({}, cur, { placeId: p.id, checked: 'checked ' + todayPacific() });
+    if(p.status === 'CLOSED_PERMANENTLY' && confirm('Google Maps lists "' + cur.name + '" as permanently closed. Mark it closed? ' +
+        'It stays on the list as a record and can be reopened.'))
+      rec.closed = 'closed (Google Maps, ' + monthPacific() + ')';
+    delete rec.index;
+    await graph('PATCH', mainRow(cur.index), { values: [objToRow(rec)] });
+  }
+  missSaid.delete(missKey(v));
+  await loadAll(); populateCategories(); render(); renderDiag();
+}
+async function askAgain(v){
+  if(!googleKey()){ alert('Asking Google Maps needs the key on this device: Set Google key.'); return; }
+  if(readOnly){ alert('The list is read-only until the live workbook has been read.'); return; }
+  await withBusy(async () => {
+    let got;
+    try{ got = await askGoogle(v); }
+    catch(e){
+      if(e.quota){ alert('Google\'s allowance for today is used up; ask again tomorrow.'); return; }
+      throw e;
+    }
+    const hit = googleMatch(got);
+    if(hit){ await keepGoogle(v, hit); return; }
+    if(got && !await ensureGoogleColumns()) return;
+    const cur = got ? await liveRow(v) : null;
+    if(cur && !isClosed(cur)){                 // asked: the day moves, found or not
+      const rec = Object.assign({}, cur, { checked: 'checked ' + todayPacific() });
+      delete rec.index;
+      await graph('PATCH', mainRow(cur.index), { values: [objToRow(rec)] });
+      const mine = matchVenue(v);
+      if(mine) mine.checked = rec.checked;
+    }
+    missSaid.set(missKey(v), got);
+    renderDiag();
+  });
+}
+document.getElementById('diagMisses').addEventListener('click', async ev => {
+  const a = ev.target.closest ? ev.target.closest('a[data-act]') : null;
+  if(!a) return;
+  const act = a.dataset.act, v = missList[parseInt(a.dataset.i, 10)];
+  if(act === 'toggle'){ showMisses = !showMisses; renderMisses(missList); return; }
+  if(!v || googleRun) return;
+  if(act === 'open'){ closeDiag(); openDetail(matchVenue(v) || v); return; }
+  if(act === 'ask'){ await askAgain(v); return; }
+  if(act === 'use'){
+    const p = (missSaid.get(missKey(v)) || [])[parseInt(a.dataset.j, 10)];
+    if(!p) return;
+    if(readOnly){ alert('The list is read-only until the live workbook has been read.'); return; }
+    await withBusy(() => keepGoogle(v, p));
+  }
 });
 let googleRun = null;
 document.getElementById('diagGoogle').addEventListener('click', async () => {
