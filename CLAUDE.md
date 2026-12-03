@@ -246,6 +246,25 @@ the row is a Local Chain — do not retire it. No Sonoma County closure from the
 
 Still to sweep: the remaining rated-y rows, then Healdsburg, then the rest of SF.
 
+**Monthly check, 2026-12-03** (round-ups ~Oct 28 – Dec 2: whatnow October / November closings,
+Richmondside East Bay closures Nov 9 / 13 / 20 / 30, SF Standard closures, SFist, SF Chronicle
+closures page, Infatuation SF closings). Marked closed in the `Closed` column (cells patched in
+`sheet1.xml`, two new shared strings, nothing else changed; backup
+`archive/Food + Drink (pre-closures 20261203).xlsx`):
+
+| Row | Location | Closed | Evidence |
+|---|---|---|---|
+| Oenotri | Napa | closed Nov 2026 | whatnow Nov 2 / Nov roundup: permanent, last service Nov 14 (https://whatnow.com/san-francisco/restaurants/nearly-17-year-old-italian-restaurant-in-napa-to-close-its-doors-next-week/ ); OpenTable not bookable, cites Press Democrat |
+| Studio Aurora | San Francisco (302 Valencia) | closed Oct 2026 | SF Standard Oct 23: last day Oct 24, owner focusing on Alimentari Aurora, new owners opening a different bar (https://sfstandard.com/2026/10/23/valencia-s-studio-aurora-saying-goodbye-pinsa-party-huge-wine-sale/ ) |
+
+Not marked: Oh G Burger (only the Berkeley Solano Ave branch closed; the row is Montclair),
+Bob's Donuts (the original Polk St shop closed; the row is Baker St), Top Dog (only Lakeshore
+Oakland closed; the row is Durant, Berkeley), Cotogna (renovation), 13 Orphans (410 15th St shop
+closed after Sep 2026, but the group says the business continues as pop-ups — left for the
+user), Mourad (Infatuation lists the SoMa closure of Oct 2024; the row's address is 2031 Lombard
+— unclear, left). The same day a removal from the travel workbook was made by mistake (wrong
+workbook) and restored byte for byte.
+
 ## Missing locations — verified 2026-09-06, written in 2026-09-07
 
 All applied directly to the workbook (not through the app), with the matching log rows
