@@ -265,6 +265,41 @@ user), Mourad (Infatuation lists the SoMa closure of Oct 2024; the row's address
 — unclear, left). The same day a removal from the travel workbook was made by mistake (wrong
 workbook) and restored byte for byte.
 
+**Monthly check, 2026-12-03, second run** (same day, wider source list: whatnow October / November
+closings, Richmondside closures Oct 30 – Dec 1, Eater SF Dec 1, tablehopper Oct 11 – Nov 27, SFist
+*This Week in Food* Oct 16 – Nov 20 and its closings tag, SF Standard closures tag, Mission Local,
+Infatuation SF closings (last updated Oct 6), Outside Eats' Peninsula list. Not readable from the
+session: sfchronicle.com — its November round-up included — and the Press Democrat closures tag
+(robots). Marked in the `Closed` column, same method as the first run (four `M` cells added in
+`sheet1.xml`, one new shared string, nothing else changed; backup
+`archive/Food + Drink (pre-closures-2 20261203).xlsx` — the plain name was taken by the first run):
+
+| Row | Location | Closed | Evidence |
+|---|---|---|---|
+| Jerry's Roast Pork | San Francisco (2 Embarcadero Center) | closed Oct 2026 | its own site reads "WE'RE PERMANENTLY CLOSED" (https://www.jerrysroastpork.com/ ); Eater SF Dec 1 (https://www.yahoo.com/lifestyle/food-drink/articles/jerry-roast-pork-cuts-off-235233854.html ); tablehopper Oct 30 had it as paused through the end of the year, so October is the last month it traded |
+| Zhuzh | San Francisco (1548 California St) | closed Jun 2026 | the bar's own closing party, "the final day for ZHUZH", Jun 28 (https://ma.to/event/pride-closing-party-zhuzh-28-jun-2026 ); SFist Oct 16: "is no more", Olde Fashioned is in the space (https://sfist.com/2026/10/16/this-week-in-food-11/ ) |
+| Shuggie's Trash Pie | San Francisco (3349 23rd St) | closed Jul 2026 | SF Standard Jul 3: last service Jul 11, fittings auctioned (https://sfstandard.com/2026/07/03/shuggies-closing-online-auction/ ); Infatuation July closings |
+| Il Fuoco | Sonoma (18350 Sonoma Hwy, Boyes Hot Springs) | closed 2026 | Sonoma Index-Tribune: closing after 10 years, doors close Jan 1 (https://www.sonomanews.com/2025/12/22/sonoma-valleys-il-fuoco-to-close-after-10-years/ ); Chronicle February round-up lists it closed Jan 1; Sonoma Valley Sun Jun 3 gives May 31 as the last service (https://sonomasun.com/2026/06/03/kathleen-hill-food-and-wine-news-2/ ) — closed either way, month left out because the sources disagree |
+
+Only Jerry's falls inside the five-week window; the other three turned up in the same sources and were
+never swept (the September sweep stopped short of "the rest of SF", and the November Google check
+had asked about all three without flagging them).
+
+Not marked: Leo's Oyster Bar (closed Jul 2026 at 568 Sacramento St per SFist, Infatuation and
+tablehopper, but the row's address is 351 Divisadero St — the address looks wrong rather than a second
+branch; left for the user), Mourad (same doubt as the first run: SFist Nov 20 calls 140 New Montgomery
+its "former" space, the row says 2031 Lombard), The Emerald Lounge (1000 Van Ness: the Chronicle's
+February round-up has it closed with the owner looking for a new space, Yelp and MapQuest titles say
+CLOSED, but no page about the place itself could be read), Simmer & Steamer (Infatuation: the 222
+Battery St shop closed Sep 2026; the row is a chain), Donaji (tablehopper Oct 30: temporarily closed
+since mid-October, details paywalled), Jandii (Sunset café shut by the November flooding), Saigon
+Seafood Harbor (Richmond, "temporarily shutters" — the row's note already says so), Nudi Blue
+(temporary, August), Puerto Rican Street Cuisine (closed after a fire, September). Branch-only and
+so not closures of the row: Popeyes (599 Divisadero), Square Pie Guys (Palo Alto), Hi-Way Burger (North Beach), Montesacro (Marina), B.
+Patisserie (Union Square kiosk), Kitchen Story (Castro; the row is College Ave). Moves and
+renovations: Sasa (moves within Japantown after Dec 20), Flour & Branch (now 155A South Park),
+Trattoria da Vittorio (new owner, reopened), Cotogna (renovation from Jan 15).
+
 ## Missing locations — verified 2026-09-06, written in 2026-09-07
 
 All applied directly to the workbook (not through the app), with the matching log rows
