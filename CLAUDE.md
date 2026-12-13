@@ -954,3 +954,89 @@ one row filed as `san franci`, and five that are not municipalities: `Chain` (8)
 `Chain` is left out of the suggestions (`PSEUDO_LOCATIONS`); the other four are still offered.
 
 Tests: 182 checks.
+
+## Locations carry no ", CA"; the where dropdown; data check and review (2026.12.12-2)
+
+The user, 2026-12-12: "any partial match should still be included in drop down options; remove
+',ca' from every locations; fix san franci to san francisco; do a full data check and review of
+the app".
+
+**Dropdown.** `acRank(options, val, max)`; `attachAutocomplete(…, { all: true })` lifts the cap
+of 12 for the where box only, so every town the typed text is part of is offered (`san` has 14;
+the box scrolls). The list under it is unchanged: a whole municipality or nothing.
+
+**Location is the town alone.** Written 2026-12-12 through the live app's Graph session, one
+`PATCH …/columns('Location')/dataBodyRange` per table with `null` for every cell that was not to
+change: 2,177 cells in `FoodDrinkTable` (2,176 lost `, CA`; **Le Mil's** went from `san franci` to
+`San Francisco`) and 1,062 in `MenuDetailsTable` — both tables, because a logged item finds its
+place by name + location. Read back: no other cell differs, 2,354 venues and 1,186 logged items
+before and after, no new duplicate, the same 25 orphans and 29 strays as before. Backup:
+`archive/Food + Drink (pre-location-strip 20261212).xlsx` (a OneDrive copy taken first).
+79 distinct locations now.
+
+What the code does about it:
+
+- `cleanLocation()` drops a trailing `, CA` from a location typed in the form or on the ordered
+  sheet, so the state cannot come back and split a town in two. An edit that only drops it is
+  not a move (the Google ID stays). **Do not write `Town, CA` into the Location column again.**
+- `withState()` puts `, CA` back wherever the town is sent to a map: Nominatim (`refineNearby`,
+  `findPlace`) and Google's Text Search. "Albany" alone is Albany, New York. An address written
+  by the hours lookup still ends `, CA 94117`.
+- `townKey()` still ignores a trailing state, so nothing depends on every row being clean.
+- The travel app keeps `City, ST`; this is eat + drink only.
+
+**Data check, 2026-12-12** (the app's own check plus a pass over both tables; nothing below was
+changed — the full lists are in `../Claude outputs/eat-drink data check 2026-12-12.md` on the Mac):
+
+- Probably one place entered twice — two rows carrying the same Google place ID: Koi Palace /
+  Koi Palace (original location); Troubadour / Troubadour Bread & Bistro; Golden Star Vietnamese /
+  … Restaurant; Hong Kong Clay Pot / … Restaurant; Make-Out Room / The Make-Out Room; R & G Lounge /
+  R&G Lounge; Sabor Gaucho / Sabor Gaúcho Prime; Saison / Saison Cellar & Wine Bar. Also Galpao
+  Gaucho / Galpão Gaucho (two chain rows, no location). The app's duplicate check sees none of
+  these: identity is the exact name.
+- 25 logged items point at no place (quail + condor 8, Day Moon Bakery 4, Gallina d oro 3,
+  Daeho Kalbijjim 2, El Yucatero 2, R+G Lounge 2, Sake'O 2, Angela's Ice Cream + Iggy's 1,
+  Dumpling Baby 1); 29 more attach by name with a stale location (boichik bagels 28, El Buen
+  Comer 1 — the row is filed under `Chain`). *Attach logged items* fixes the 29.
+- 8 rows are filed under the made-up location `Chain`, 7 of them not flagged as a chain
+  (*Fix chain rows*). Other non-towns: `Pop-up` 2, `Airline`, `Food Truck`,
+  `Clement Street Farmers Market`. 158 rows have no location: 113 chains, 45 not.
+- Outside the nine counties and so the travel app's by the 2026-10-20 rule: Santa Cruz (12),
+  Folsom (1, Empire Ranch Golf Club).
+- Location and address disagree: Fava (Oakland / Berkeley), Saigon Seafood Harbor (Oakland /
+  Richmond), Shmash'd Burgers (San Francisco / Belmont), Pizza Hut (San Francisco / South San
+  Francisco), and the ten SFO rows filed under Millbrae with San Francisco addresses.
+- 64 street addresses are shared by two or more open rows — mostly food halls and a new tenant
+  in an old room, but some read as the same place twice (Daytrip / Daytrip Counter, Shoji / Bar
+  Shoji, Komaaj / Komooi Mozze Wine Bar, O'Keefes / O'Keeffe's Bar, Unexpected Era / Unexpectedera
+  Café, Wilkommen / Willkommen by Black Hammer, Panchita's / Panchito's #2, The Laundromat ×2,
+  Thriller Country / Social Club, Standard Deviant ×2).
+- Clean: no identical duplicates, menu flags all agree with the log, ratings are only y / - / n /
+  blank, no stray spaces, no point outside the nine-county box, every `Checked` stamp parses.
+- Counts: 2,253 open, 101 closed (4 still say only `x`); points 1,638 exact / 261 name / 157 city /
+  27 zip / 271 none; 335 with no address (284 can be looked up); 659 with hours (33 in syntax the
+  app shows as written); 1,718 on Google, 326 not matched, 44 due; 99 categories, 301 rows with
+  none (`Bar` / `bar` and `Food Truck` / `Food Trucks` are split); 4 logged items entered twice.
+
+**Review of the code, 2026-12-12** (read end to end; found, not fixed — put to the user):
+
+1. **Search does not fold accents or apostrophes.** `matches()` lower-cases and nothing else:
+   `cafe` finds 96 rows and `café` 42, `taquería` finds none, and a curly apostrophe (what an
+   iPhone types) finds 34 rows where a straight one finds 263. `placeKey()` already folds both.
+2. **"not here?" has no Bay Area lean.** `mission` goes to Mission, Texas (checked against
+   Nominatim 2026-12-12); with `viewbox=-123.65,38.95,-121.2,36.85` it is the Mission.
+3. **Renaming or deleting a place leaves its logged items behind** — the Menu Details rows keep
+   the old name, which is where orphans come from.
+4. **An edit writes back the copy the form was opened with** for the columns the form does not
+   show (hours, Google ID, chain, closed, point), so a change made on the other device in between
+   is undone.
+5. `getToken()` sends the page to Microsoft's sign-in on any silent failure, offline included.
+6. `readRows()` strips the base from `@odata.nextLink` by string match; if Graph ever pages the
+   table and encodes the path differently the second page fails. It has never paged (2,354 rows).
+7. `parseHours()` gives up on a comma with no space between day groups
+   (`Su-Th 11:00-21:00,Fr-Sa 11:00-22:00`) — most of the 33 hours shown as written.
+8. The Google key and the Microsoft tokens sit in `localStorage` for `nameisredacted.github.io`,
+   which every Pages site under that account shares (the travel app is one).
+9. The empty-list line still reads *type to search, or pick a category*; it does not mention where.
+
+Tests: 191 checks.

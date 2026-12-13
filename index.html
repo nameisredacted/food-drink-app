@@ -430,7 +430,7 @@ select.on{color:#111;font-weight:700;}
 
 <script>
 /* ====== CONFIG ====== */
-const APP_VERSION = "2026.12.12-1";
+const APP_VERSION = "2026.12.12-2";
 const MSAL_CLIENT_ID = "7175d0f0-c775-4157-87de-0d85914a1350";
 const REDIRECT_URI = "https://nameisredacted.github.io/food-drink-app/";
 const GRAPH_SCOPES = ["Files.ReadWrite", "User.Read"];
@@ -1217,7 +1217,7 @@ async function askGoogle(v){
   const c = placed ? ownCoords(v) : locCentroids.get(normTxt(v.location || ''));
   if(!c) return null;
   const d = await google('places:searchText', 'places.id,places.displayName,places.location,places.businessStatus', {
-    textQuery: v.name + ', ' + (String(v.address || '').trim() || v.location || ''),
+    textQuery: v.name + ', ' + (String(v.address || '').trim() || withState(v.location)),
     pageSize: 3,
     locationBias: { circle: { center: { latitude: c.lat, longitude: c.lng }, radius: placed ? 1500 : 15000 } }
   });
@@ -1242,8 +1242,19 @@ async function findOnGoogle(v){
 
 /* where (2026.12.12-1): a whole municipality from the Location column, nothing
    finer. "Oakland" and "Oakland, CA" are the same town; part of a name is not a
-   town and matches nothing - the suggestions under the box complete it. */
+   town and matches nothing in the list - but the dropdown under the box offers
+   every town the typed text is part of (2026.12.12-2), however many. */
 function townKey(loc){ return normTxt(loc).replace(/,\s*[a-z]{2}$/, ''); }
+/* Locations carry no ", CA" (2026.12.12-2, the user: remove it from every location).
+   cleanLocation() keeps a typed one from bringing it back - "Oakland" and
+   "Oakland, CA" would otherwise be two towns to the name + location identity.
+   withState() puts the state back for the map lookups, which need it: "Albany"
+   alone is Albany, New York. */
+function cleanLocation(s){ return String(s == null ? '' : s).trim().replace(/\s*,\s*CA$/i, '').trim(); }
+function withState(loc){
+  loc = String(loc == null ? '' : loc).trim();
+  return (!loc || /,\s*[A-Za-z]{2}$/.test(loc) || isPseudoLocation(loc)) ? loc : loc + ', CA';
+}
 function whereOptions(){
   const out = [];
   distinctValues(v => v.location).forEach(x => {          // most used first
@@ -1449,7 +1460,7 @@ document.getElementById('searchBox').addEventListener('keydown', e => {
 {
   const whereBox = document.getElementById('whereBox');
   const setWhere = () => { state.where = whereBox.value; state.shown = 60; render(); };
-  attachAutocomplete(whereBox, whereOptions, { typedOnly: true, onPick: setWhere });
+  attachAutocomplete(whereBox, whereOptions, { typedOnly: true, all: true, onPick: setWhere });
   whereBox.addEventListener('input', setWhere);
   whereBox.addEventListener('keydown', e => {
     if(e.key === 'Enter'){ e.preventDefault(); setWhere(); whereBox.blur(); }
@@ -1807,7 +1818,7 @@ document.getElementById('saveForm').addEventListener('click', async () => {
   const rec = {
     name: document.getElementById('f_name').value.trim(),
     category: document.getElementById('f_category').value.trim(),
-    location: document.getElementById('f_location').value.trim(),
+    location: cleanLocation(document.getElementById('f_location').value),
     address: document.getElementById('f_address').value.trim(),
     lat: editingVenue ? (editingVenue.lat||'') : '',
     lng: editingVenue ? (editingVenue.lng||'') : '',
@@ -1824,7 +1835,7 @@ document.getElementById('saveForm').addEventListener('click', async () => {
   };
   if(!rec.name){ alert('Enter a name.'); return; }
   // a different name or town may be a different place on Google: ask again
-  if(editingVenue && (normTxt(rec.name) !== normTxt(editingVenue.name) || normTxt(rec.location) !== normTxt(editingVenue.location || ''))){
+  if(editingVenue && (normTxt(rec.name) !== normTxt(editingVenue.name) || normTxt(rec.location) !== normTxt(cleanLocation(editingVenue.location)))){   // dropping ", CA" is not a move
     rec.placeId = ''; rec.checked = '';
   }
   // a new or changed address makes the old point wrong: drop it, and nearest
@@ -1997,10 +2008,11 @@ function acNorm(o){
     return { value: String(o.value||''), hint: String(o.hint||''), search: String(o.search || o.value || '') };
   return { value: String(o||''), hint: '', search: String(o||'') };
 }
-function acRank(options, val){
+function acRank(options, val, max){
+  max = max || 12;
   const q = val.trim().toLowerCase();
   const all = options.map(acNorm);
-  if(!q) return all.slice(0, 12);
+  if(!q) return all.slice(0, max);
   const pre = [], word = [], sub = [];
   for(const o of all){
     const lo = o.search.toLowerCase();
@@ -2009,7 +2021,7 @@ function acRank(options, val){
     else if(lo.split(/[^a-z0-9]+/).some(w => w && w.startsWith(q))) word.push(o);
     else if(lo.includes(q)) sub.push(o);
   }
-  return pre.concat(word, sub).slice(0, 12);
+  return pre.concat(word, sub).slice(0, max);
 }
 
 function attachAutocomplete(input, getOptions, opts){
@@ -2042,7 +2054,7 @@ function attachAutocomplete(input, getOptions, opts){
     // typedOnly fields stay quiet until there is something to match on
     if(opts.typedOnly && !input.value.trim()){ hide(); return; }
     const all = getOptions() || [];
-    items = acRank(all, input.value);
+    items = acRank(all, input.value, opts.all ? Infinity : 12);   // opts.all: every match, the box scrolls
     if(!items.length){ hide(); return; }
     box.innerHTML = items.map((o,i) =>
       `<div class="ac-opt" data-i="${i}">${escapeHtml(o.value)}` +
@@ -2552,9 +2564,9 @@ let pendingNewPlace = null;
    a name that is. The brand question only belongs to the third. */
 function describeNewPlace(name, location){   // writes the line beside the plus
   const kin = brandRows(name);
-  const loc = location !== undefined
+  const loc = cleanLocation(location !== undefined
     ? location
-    : document.getElementById('lg_location').value;
+    : document.getElementById('lg_location').value);
   const branch = kin.find(v => normTxt(v.location || '') === normTxt(loc || ''));
   const where = kin.map(v => v.location || 'no location').join(', ');
   const msg = document.getElementById('lg_hint');
@@ -2604,7 +2616,7 @@ async function addPlaceThenLog(){
   const item = itemIn.value.trim();
   if(!name){ hideNewPlace(); nameIn.focus(); return; }
   if(!item){ alert('Enter an item.'); itemIn.focus(); return; }
-  const location = document.getElementById('lg_location').value.trim();
+  const location = cleanLocation(document.getElementById('lg_location').value);
   const category = document.getElementById('lg_category').value.trim();
   rememberCategory(category);   // typed once, offered from then on
   // this exact branch already exists: log against it instead of making a twin
@@ -2824,7 +2836,7 @@ async function refineNearby(){
       let ll = null;
       try{
         const byAddress = !!(v.address || '').trim();
-        const hit = await geocodeOne(byAddress ? v.address : v.name + ', ' + v.location);
+        const hit = await geocodeOne(byAddress ? v.address : v.name + ', ' + withState(v.location));
         if(hit){
           const c = { lat: +(+hit.lat).toFixed(6), lng: +(+hit.lon).toFixed(6) };
           const was = coordsOf(v);
@@ -3208,7 +3220,7 @@ const PLACE_URL = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limi
 const NAME_FILLER = ['the','and','cafe','bar','restaurant','kitchen','co','company','grill','house','of','la','el','le','de','sf'];
 function nameWords(s){ return itemKey(s).split(' ').filter(w => w.length > 1 && NAME_FILLER.indexOf(w) < 0); }
 async function findPlace(v){
-  const res = await fetch(PLACE_URL + encodeURIComponent(v.name + ', ' + v.location), { headers: { 'Accept': 'application/json' } });
+  const res = await fetch(PLACE_URL + encodeURIComponent(v.name + ', ' + withState(v.location)), { headers: { 'Accept': 'application/json' } });
   if(!res.ok) throw new Error('http ' + res.status);
   const hits = await res.json();
   const want = nameWords(v.name), was = coordsOf(v);
@@ -3389,9 +3401,9 @@ function osmChanges(v, m){   // what this match would change on the row as it st
     // the town is OSM's when it gives one: a row filed under Oakland can stand on a
     // Berkeley street, and the address should say where the door actually is
     if(p.num && p.street && !String(v.address || '').trim()){
-      const st = String(v.location || '').split(',').slice(1).join(',').trim();
+      const st = String(v.location || '').split(',').slice(1).join(',').trim() || 'CA';   // the list is the nine counties
       ch.address = p.num + ' ' + p.street +
-        (p.city ? ', ' + p.city + (st ? ', ' + st : '') : (v.location ? ', ' + v.location : '')) +
+        (p.city ? ', ' + p.city + ', ' + st : (v.location ? ', ' + withState(v.location) : '')) +
         (p.zip ? ' ' + p.zip : '');
     }
   }

@@ -865,6 +865,93 @@ const check = (name, fn) => {
 }
 
 
+/* ---------- where: the dropdown offers every partial match (2026.12.12-2) ---------- */
+{
+  const towns = ['San Francisco','San Jose','San Carlos','San Mateo','San Rafael','San Bruno','San Pablo','San Anselmo',
+                 'San Leandro','Santa Rosa','Santa Cruz','Santa Clara','South San Francisco','Pleasanton','Oakland'];
+  const a = app({ venues: towns.map((t, i) => ['Place ' + i, 'Food', t, '', '', '', '', '', '', '', '', '', '']) });
+  await a.settle(400);
+  const box = a.$('whereBox');
+  const offered = () => [...box.parentNode.querySelectorAll('.ac-box.open .ac-opt')].map(e => e.textContent.trim());
+  box.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));   // no inline completion
+  box.value = 'san'; a.fire(box, 'input');
+  check('where: every town with the typed text in it is offered, past the first twelve', () => {
+    const o = offered();
+    if(o.length !== 14) throw new Error(o.length + ': ' + o.join('|'));
+    if(!o.includes('South San Francisco') || !o.includes('Pleasanton')) throw new Error(o.join('|'));
+    if(o.includes('Oakland')) throw new Error('offered a town without the text in it');
+  });
+  check('where: the list itself still waits for a whole town', () => {
+    if(a.$('resultCount').textContent !== '0 results') throw new Error(a.$('resultCount').textContent);
+  });
+  check('where: the other autocompletes keep their short list', () => {
+    if(a.w.acRank(towns, 'san').length !== 12) throw new Error(String(a.w.acRank(towns, 'san').length));
+  });
+}
+
+/* ---------- locations carry no ", CA" (2026.12.12-2) ---------- */
+{
+  const row = (name, loc, addr, lat, lng, geo) => [name, 'Food', loc, '', '', '', '', addr, lat, lng, geo, '', ''];
+  const a = app({
+    venues: [ row('Nopa', 'San Francisco', '560 Divisadero St', '37.7749', '-122.4374', 'exact'),
+              row('Che Fico', 'San Francisco', '', '', '', ''),
+              row('Fava', 'San Francisco', '', '', '', '') ],
+    geocode: () => null,
+    fix: { lat: 37.7750, lng: -122.4370 },
+    osm: [ { type: 'node', lat: 37.7765, lon: -122.4381, tags: { name: 'Che Fico', amenity: 'restaurant', opening_hours: 'Tu-Sa 17:30-22:00',
+               'addr:housenumber': '838', 'addr:street': 'Divisadero Street', 'addr:postcode': '94117' } },
+           { type: 'node', lat: 37.7060, lon: -122.4610, tags: { name: 'Fava', amenity: 'restaurant',
+               'addr:housenumber': '2114', 'addr:street': 'Vine Street', 'addr:city': 'Daly City', 'addr:postcode': '94014' } } ],
+  });
+  await a.settle(400);
+  check('locations: cleanLocation drops ", CA" and nothing else', () => {
+    const c = a.w.cleanLocation;
+    if(c(' Oakland, CA ') !== 'Oakland' || c('oakland,ca') !== 'oakland' || c('Oakland') !== 'Oakland') throw new Error('CA not dropped');
+    if(c('Seattle, WA') !== 'Seattle, WA' || c('Chain') !== 'Chain' || c('') !== '') throw new Error('touched something else');
+  });
+  check('locations: the map lookups put the state back', () => {
+    const w = a.w.withState;
+    if(w('Albany') !== 'Albany, CA' || w('Seattle, WA') !== 'Seattle, WA' || w('') !== '' || w('Chain') !== 'Chain') throw new Error([w('Albany'), w('Seattle, WA'), w(''), w('Chain')].join('|'));
+  });
+  a.click(a.$('nearChip')); await a.settle(2600);
+  check('locations: nearest looks a place up by name, town and state', () => {
+    if(!a.state.geocoded.includes('Che Fico, San Francisco, CA')) throw new Error(JSON.stringify(a.state.geocoded));
+  });
+  a.click(a.$('nearChip')); await a.settle(50);
+  a.w.eval('openDiag()');
+  a.click(a.$('diagHours')); await a.settle(900);
+  const r = name => a.state.venues.find(x => x[0] === name);
+  check('locations: an address written by the hours lookup still carries the state', () => {
+    if(r('Che Fico')[7] !== '838 Divisadero Street, San Francisco, CA 94117') throw new Error(r('Che Fico')[7]);
+    if(r('Fava')[7] !== '2114 Vine Street, Daly City, CA 94014') throw new Error(r('Fava')[7]);
+    if(r('Che Fico')[2] !== 'San Francisco') throw new Error('Location rewritten: ' + r('Che Fico')[2]);
+  });
+  a.w.eval('closeDiag()');
+  a.state.calls.length = 0;
+  a.click(a.$('addBtn'));
+  a.$('f_name').value = 'Commis'; a.$('f_location').value = 'Oakland, CA';
+  a.click(a.$('saveForm')); await a.settle(400);
+  check('locations: a place typed with ", CA" is saved without it', () => {
+    const post = a.state.calls.find(c => c.method === 'POST' && c.kind === 'venue');
+    if(!post) throw new Error('nothing written');
+    if(post.body.values[0][2] !== 'Oakland') throw new Error(post.body.values[0][2]);
+  });
+}
+{
+  const a = app({ venues: [['Zuni Cafe','American','San Francisco, CA','','y','','','','','','','','','','ChIJzuni','checked 2026-12-01']] });
+  await a.settle(400);
+  a.w.eval("openForm(venues[0])");
+  a.$('f_notes').value = 'roast chicken for two';
+  a.state.calls.length = 0;
+  a.click(a.$('saveForm')); await a.settle(300);
+  check('locations: an edit that only drops ", CA" does not count as a move', () => {
+    const row = a.state.venues[0];
+    if(row[2] !== 'San Francisco') throw new Error(row[2]);
+    if(row[14] !== 'ChIJzuni' || row[15] !== 'checked 2026-12-01') throw new Error('Google ID cleared: ' + row.slice(14).join('|'));
+  });
+}
+
+
 /* ---------- To Order: no strikethrough anywhere (2026.10.29-1) ---------- */
 {
   const a = app({
