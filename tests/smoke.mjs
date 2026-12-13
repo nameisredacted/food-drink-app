@@ -783,6 +783,88 @@ const check = (name, fn) => {
 }
 
 
+/* ---------- where: a whole municipality, nothing finer (2026.12.12-1) ---------- */
+{
+  const row = (name, loc) => [name, 'Food', loc, '', '', '', '', '', '', '', '', '', ''];
+  const a = app({
+    venues: [ row('Zuni Cafe', 'San Francisco, CA'), row('Oakland Bagel Co', 'San Francisco, CA'),
+              row('Swan Oyster Depot', 'San Francisco, CA'),
+              row('Commis', 'Oakland, CA'), row('Horn Barbecue', 'Oakland, CA'), row('Snail Bar', 'Oakland'),
+              row('Mama Lamees', 'Milpitas'), row('Anh Hong', 'Milpitas, CA'),
+              row('Philz Coffee', 'Chain'), row('Somewhere', '') ],
+    geocode: () => { throw new Error('where must not look anything up'); },
+    fix: { lat: 37.7880, lng: -122.4530 },
+  });
+  await a.settle(400);
+  const names = () => [...a.$('list').querySelectorAll('.item .item-name')].map(e => e.textContent.trim());
+  const type = (t, erase) => {
+    const box = a.$('whereBox');
+    if(erase) box.dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Backspace', bubbles: true }));
+    box.value = t; a.fire(box, 'input');
+  };
+  check('where: the box is in the header from the start', () => {
+    const box = a.$('whereBox');
+    if(!box || !a.$('appHeader').contains(box)) throw new Error('not in the header');
+    if(box.placeholder !== 'where') throw new Error(box.placeholder);
+    for(let el = box; el && el.id !== 'appHeader'; el = el.parentElement)
+      if(el.style.display === 'none') throw new Error('hidden by ' + (el.id || el.className));
+  });
+  check('where: offers each town once, most used first, and never "chain"', () => {
+    const o = a.w.whereOptions();
+    if(o.join('|') !== 'San Francisco, CA|Oakland, CA|Milpitas, CA') throw new Error(o.join('|'));
+  });
+  type('oakland');
+  check('where: a town lists every place filed under it, with or without the state', () => {
+    const n = names();
+    if(n.join('|') !== 'Commis|Horn Barbecue|Snail Bar') throw new Error(n.join('|'));
+    if(a.$('resultCount').textContent !== '3 results') throw new Error(a.$('resultCount').textContent);
+  });
+  check('where: it is the Location column, not a text search - a name with the word in it stays out', () => {
+    if(names().includes('Oakland Bagel Co')) throw new Error('matched on the name');
+  });
+  check('where: nothing is looked up and the device is not asked where it is', () => {
+    if(a.state.fixOpts.length || a.state.geocoded.length) throw new Error(JSON.stringify([a.state.fixOpts, a.state.geocoded]));
+    if(a.$('nearChip').classList.contains('active')) throw new Error('nearest came on');
+  });
+  type('Milpitas, CA');
+  check('where: the two spellings of one town are one town', () => {
+    if(names().join('|') !== 'Mama Lamees|Anh Hong') throw new Error(names().join('|'));
+  });
+  type('oak');
+  check('where: typing completes the name of a town on the list', () => {
+    if(a.$('whereBox').value !== 'Oakland, CA') throw new Error(a.$('whereBox').value);
+    if(names().length !== 3) throw new Error(names().join('|'));
+  });
+  type('oakl', true);
+  check('where: part of a name is not a town', () => {
+    if(a.$('whereBox').value !== 'oakl') throw new Error(a.$('whereBox').value);
+    if(names().length || a.$('resultCount').textContent !== '0 results') throw new Error(names().join('|') + ' / ' + a.$('resultCount').textContent);
+  });
+  type('san francisco');
+  a.$('searchBox').value = 'oyster'; a.fire(a.$('searchBox'), 'input');
+  check('where: narrows a search rather than replacing it', () => {
+    if(names().join('|') !== 'Swan Oyster Depot') throw new Error(names().join('|'));
+  });
+  a.click(a.$('clearAllBtn')); await a.settle(50);
+  check('where: clear all empties the box and the list', () => {
+    if(a.$('whereBox').value !== '') throw new Error(a.$('whereBox').value);
+    if(a.$('list').querySelector('.item')) throw new Error('list still showing');
+  });
+  type('san francisco');
+  a.$('whereBox').dispatchEvent(new a.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  check('where: escape clears it', () => {
+    if(a.$('whereBox').value !== '' || a.$('list').querySelector('.item')) throw new Error('still filtering');
+  });
+  type('san francisco');
+  a.click(a.$('nearChip')); await a.settle(100);
+  check('where: nearest still works inside a town, and keeps to it', () => {
+    if(!a.$('nearChip').classList.contains('active')) throw new Error('nearest did not come on');
+    const all = [...names(), a.$('geoNote').textContent].join('|');
+    if(/Commis|Horn|Snail|Mama|Anh/.test(all)) throw new Error(all);
+  });
+}
+
+
 /* ---------- To Order: no strikethrough anywhere (2026.10.29-1) ---------- */
 {
   const a = app({

@@ -923,3 +923,34 @@ are likely listed under another name or more than a quarter mile from the row's 
 are probably closed places whose listing is gone. The list is how the user finds out.
 
 Tests: 170 checks.
+
+## Where: search by municipality (2026.12.12-1)
+
+Asked as "there must be a way to search by location". The user's rulings, in order: a typed box
+that is always visible; **not "near"** — it is not a distance search; **a whole municipality
+only**; the box is labelled **where**. (A first build that ranked by distance from a typed
+street or neighbourhood was rejected before it shipped. Do not rebuild it.)
+
+- `#whereBox`, a second line under the search box, placeholder `where`, same `.search` styling.
+  It filters to the rows whose **Location column** is that municipality — it is not a text
+  search (a place in San Francisco with "Oakland" in its name stays out of `oakland`) and it
+  looks nothing up: no geolocation, no Nominatim.
+- `townKey(loc)`: `normTxt`, minus a trailing `, ST`. So `oakland` and `Oakland, CA` are one
+  town, and the rows filed as `Milpitas` and `Milpitas, CA` come up together. **Part of a name is
+  not a town**: `oakl` matches nothing (0 results). Rows with no Location never match.
+- Completion is the existing `attachAutocomplete` (`typedOnly`), fed by `whereOptions()`: each
+  town once, most used first, the spelling with the state on a tie, `PSEUDO_LOCATIONS` (chain
+  and the like) left out. Typing `oak` completes to `Oakland, CA` inline and the list follows.
+  The box's own `input` listener is registered after the autocomplete's so it reads the
+  completed value.
+- `state.where` sits beside `state.query` in `matches()`, so it narrows search, category, the
+  rating chips, **pick one** and **nearest** (nearest inside a town). Escape and the clear-all
+  `×` empty it. The **nearest** chip, *not here?* and `#nearInput` are untouched.
+
+Location values on 2026-12-12 (2,354 rows, 81 distinct, 158 blank): all `Town, CA` except
+`Crockett`, `Vallejo`, `Foster City`, `Milpitas` (no state — these still match their town),
+one row filed as `san franci`, and five that are not municipalities: `Chain` (8), `Pop-up` (2),
+`Airline`, `Food Truck`, `Clement Street Farmers Market`. Nothing in the workbook was changed.
+`Chain` is left out of the suggestions (`PSEUDO_LOCATIONS`); the other four are still offered.
+
+Tests: 182 checks.

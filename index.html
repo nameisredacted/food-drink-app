@@ -151,6 +151,7 @@ select{background:#fff;border:none;color:var(--accent);padding:6px 2px;font-size
 .count{color:#aaa;font-size:12px;}
 .nearfix{color:var(--accent);cursor:pointer;}
 #nearInput{width:100%;margin-top:4px;font-size:16px;}
+#whereBox{margin-top:2px;}
 
 /* list: type does the work */
 main{padding:2px 16px 90px;}
@@ -287,6 +288,9 @@ select.on{color:#111;font-weight:700;}
     <div class="searchrow">
       <input class="search" id="searchBox" placeholder="search…" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
       <button class="clearx" id="clearAllBtn" type="button" title="clear all">&times;</button>
+    </div>
+    <div class="searchrow ac-wrap">
+      <input class="search" id="whereBox" placeholder="where" enterkeyhint="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
     </div>
   </div>
   <div class="row">
@@ -426,7 +430,7 @@ select.on{color:#111;font-weight:700;}
 
 <script>
 /* ====== CONFIG ====== */
-const APP_VERSION = "2026.12.03-1";
+const APP_VERSION = "2026.12.12-1";
 const MSAL_CLIENT_ID = "7175d0f0-c775-4157-87de-0d85914a1350";
 const REDIRECT_URI = "https://nameisredacted.github.io/food-drink-app/";
 const GRAPH_SCOPES = ["Files.ReadWrite", "User.Read"];
@@ -915,7 +919,7 @@ window.addEventListener('pageshow', refreshIfStale);
 window.addEventListener('focus', refreshIfStale);
 
 /* ====== UI ====== */
-let state = { query:'', category:'', ratings:new Set(), shown:60, near:null, nearRest:false };
+let state = { query:'', where:'', category:'', ratings:new Set(), shown:60, near:null, nearRest:false };
 
 function haversine(a, b, c, d){
   const R = 3958.8, t = Math.PI/180;
@@ -1236,7 +1240,22 @@ async function findOnGoogle(v){
 }
 
 
+/* where (2026.12.12-1): a whole municipality from the Location column, nothing
+   finer. "Oakland" and "Oakland, CA" are the same town; part of a name is not a
+   town and matches nothing - the suggestions under the box complete it. */
+function townKey(loc){ return normTxt(loc).replace(/,\s*[a-z]{2}$/, ''); }
+function whereOptions(){
+  const out = [];
+  distinctValues(v => v.location).forEach(x => {          // most used first
+    if(isPseudoLocation(x.label)) return;                  // "chain" is not a place
+    const k = townKey(x.label), had = out.find(o => o.k === k);
+    if(!had) out.push({ k, label: x.label, n: x.n });
+    else if(x.n === had.n && x.label.length > had.label.length) had.label = x.label;
+  });
+  return out.map(o => o.label);
+}
 function matches(v){
+  if(state.where.trim() && townKey(v.location || '') !== townKey(state.where)) return false;
   if(state.category && (v.category||'').trim().toLowerCase() !== state.category.trim().toLowerCase()) return false;
   if(state.ratings.size && !state.ratings.has((v.rating||'').trim())) return false;
   // favourites are places to go back to: a closed one has no business there,
@@ -1352,7 +1371,7 @@ function showJustEntered(name){
 }
 
 function isBrowsing(){
-  return !!(state.query.trim() || state.category || state.ratings.size || state.near);
+  return !!(state.query.trim() || state.where.trim() || state.category || state.ratings.size || state.near);
 }
 
 function render(){
@@ -1425,6 +1444,18 @@ document.getElementById('searchBox').addEventListener('keydown', e => {
     e.target.value = ''; state.query = ''; state.shown = 60; render(); e.target.blur();
   }
 });
+/* The where box filters live too. The autocomplete finishes the town's name in its
+   own input handler, which runs first, so the value read here is the completed one. */
+{
+  const whereBox = document.getElementById('whereBox');
+  const setWhere = () => { state.where = whereBox.value; state.shown = 60; render(); };
+  attachAutocomplete(whereBox, whereOptions, { typedOnly: true, onPick: setWhere });
+  whereBox.addEventListener('input', setWhere);
+  whereBox.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); setWhere(); whereBox.blur(); }
+    else if(e.key === 'Escape'){ whereBox.value = ''; setWhere(); whereBox.blur(); }
+  });
+}
 document.getElementById('geoNote').addEventListener('click', e => {
   if(!e.target || e.target.id !== 'restToggle') return;
   state.nearRest = !state.nearRest; state.shown = 40; render();
@@ -1538,8 +1569,9 @@ document.getElementById('diceChip').addEventListener('click', () => {
 
 
 document.getElementById('clearAllBtn').addEventListener('click', () => {
-  state.query=''; state.category=''; state.ratings.clear(); state.near=null; state.nearRest=false; state.shown=60;
+  state.query=''; state.where=''; state.category=''; state.ratings.clear(); state.near=null; state.nearRest=false; state.shown=60;
   document.getElementById('searchBox').value='';
+  document.getElementById('whereBox').value='';
   document.getElementById('categorySelect').value='';
   document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
   document.getElementById('nearChip').textContent='nearest';
