@@ -304,6 +304,7 @@ select.on{color:#111;font-weight:700;}
   </div>
   <div class="count" id="resultCount"></div>
   <div class="count" id="geoNote" style="display:none;"></div>
+  <div class="count" id="closedNote" style="display:none;"></div>
   <div class="count" id="nearWhere" style="display:none;"><span id="nearLabel"></span> · <span class="nearfix" id="nearFix" role="button">not here?</span></div>
   <div class="count" id="nearSet" style="display:none;"><input id="nearInput" placeholder="where are you? street, neighbourhood or town" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
 </header>
@@ -430,7 +431,7 @@ select.on{color:#111;font-weight:700;}
 
 <script>
 /* ====== CONFIG ====== */
-const APP_VERSION = "2026.12.12-2";
+const APP_VERSION = "2026.12.17-1";
 const MSAL_CLIENT_ID = "7175d0f0-c775-4157-87de-0d85914a1350";
 const REDIRECT_URI = "https://nameisredacted.github.io/food-drink-app/";
 const GRAPH_SCOPES = ["Files.ReadWrite", "User.Read"];
@@ -919,7 +920,7 @@ window.addEventListener('pageshow', refreshIfStale);
 window.addEventListener('focus', refreshIfStale);
 
 /* ====== UI ====== */
-let state = { query:'', where:'', category:'', ratings:new Set(), shown:60, near:null, nearRest:false };
+let state = { query:'', where:'', category:'', ratings:new Set(), shown:60, near:null, nearRest:false, showClosed:false };
 
 function haversine(a, b, c, d){
   const R = 3958.8, t = Math.PI/180;
@@ -989,7 +990,10 @@ function parseHours(text){
   const s = String(text || '').trim();
   if(!s) return null;
   const week = DAYS.map(() => null);
-  for(const raw of s.split(';')){
+  // "Su-Th 11:00-21:00,Fr-Sa 11:00-22:00": a comma after a time or `off` that is
+  // followed by a day is a new rule, written as OSM's "," shorthand for "; "
+  const norm = s.replace(/(\d{2}:\d{2}|\boff|\bclosed)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/gi, '$1;');
+  for(const raw of norm.split(';')){
     const rule = raw.replace(/"[^"]*"/g, '').trim();
     if(!rule) continue;
     if(/^(PH|SH)\b/i.test(rule)) continue;                 // holidays: not modelled
@@ -1388,16 +1392,22 @@ function isBrowsing(){
 function render(){
   const list = document.getElementById('list');
   if(!isBrowsing()){
-    list.innerHTML = '<div class="hint-empty">type to search, or pick a category</div>';
+    list.innerHTML = '<div class="hint-empty">type to search, type a town in where, or pick a category</div>';
     document.getElementById('resultCount').textContent = '';
     document.getElementById('geoNote').style.display = 'none';
+    document.getElementById('closedNote').style.display = 'none';
     syncNearUI();
     return;
   }
   let filtered = venues.filter(matches);
+  /* Permanently closed places are taken off every list (2026.12.17-1): search,
+     where, category, the chips and nearest. They are hidden, never deleted - the
+     row stays in the workbook, its ordered history stays in the log, and one tap
+     on the count line brings them back in red. Nearest never shows them. */
+  const closedN = state.near ? 0 : filtered.filter(isClosed).length;
+  if(state.near || !state.showClosed) filtered = filtered.filter(v => !isClosed(v));
   let byTown = false, placedN = 0, restN = 0;
   if(state.near){
-    filtered = filtered.filter(v => !isClosed(v));         // nearest is for going somewhere
     const placed = filtered.filter(isPlaced);
     const rest = filtered.filter(v => !isPlaced(v) && distOf(v) !== null);
     placedN = placed.length; restN = rest.length;
@@ -1413,6 +1423,11 @@ function render(){
   syncNearUI();
   const gn = document.getElementById('geoNote');
   gn.style.display = (state.near && restN) ? '' : 'none';
+  const cn = document.getElementById('closedNote');
+  cn.style.display = closedN ? '' : 'none';
+  if(closedN) cn.innerHTML = state.showClosed
+    ? closedN + ' permanently closed shown in red · <span class="nearfix" id="closedShow" role="button">hide them</span>'
+    : closedN + ' permanently closed not shown · <span class="nearfix" id="closedShow" role="button">show them</span>';
   if(state.near && restN){
     gn.innerHTML = byTown
       ? 'no street address yet — by town, nearest town first' +
@@ -1467,6 +1482,10 @@ document.getElementById('searchBox').addEventListener('keydown', e => {
     else if(e.key === 'Escape'){ whereBox.value = ''; setWhere(); whereBox.blur(); }
   });
 }
+document.getElementById('closedNote').addEventListener('click', e => {
+  if(!e.target || e.target.id !== 'closedShow') return;
+  state.showClosed = !state.showClosed; render();
+});
 document.getElementById('geoNote').addEventListener('click', e => {
   if(!e.target || e.target.id !== 'restToggle') return;
   state.nearRest = !state.nearRest; state.shown = 40; render();
@@ -1580,7 +1599,7 @@ document.getElementById('diceChip').addEventListener('click', () => {
 
 
 document.getElementById('clearAllBtn').addEventListener('click', () => {
-  state.query=''; state.where=''; state.category=''; state.ratings.clear(); state.near=null; state.nearRest=false; state.shown=60;
+  state.query=''; state.where=''; state.category=''; state.ratings.clear(); state.near=null; state.nearRest=false; state.showClosed=false; state.shown=60;
   document.getElementById('searchBox').value='';
   document.getElementById('whereBox').value='';
   document.getElementById('categorySelect').value='';
@@ -3042,7 +3061,7 @@ function renderDiag(){
     line(d.offGoogle.length, 'Not matched on Google Maps',
          d.offGoogle.length ? 'no live hours or closure check for these — listed under the buttons' : '') +
     line(d.unchained.length, 'Multi-location places not marked as a chain', sample(d.unchained)) +
-    line(venues.filter(isClosed).length, 'Marked closed', 'kept on the list, in red, read-only');
+    line(venues.filter(isClosed).length, 'Marked closed', 'hidden from the lists, kept in the workbook, read-only');
   const btn = document.getElementById('diagFixFlags');
   const n = d.falseFlags.length + d.missingFlags.length;
   btn.textContent = n ? 'Repair ' + n + ' menu flag' + (n===1?'':'s') : 'Menu flags are correct';

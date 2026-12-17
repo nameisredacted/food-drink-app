@@ -1040,3 +1040,25 @@ changed — the full lists are in `../Claude outputs/eat-drink data check 2026-1
 9. The empty-list line still reads *type to search, or pick a category*; it does not mention where.
 
 Tests: 191 checks.
+
+## Closed places off every list; hours with a bare comma (2026.12.17-1)
+
+The user, 2026-12-17, re-sent the November ask word for word: "update location based searching.
+Still just zip code level in alphabetical order — must add operating hrs and removals of
+permanently closed locations", with "all requests approved". Nearest by real distance, hours and
+the Google closure check were already built (2026.11.12-1 to -5); what was still short of the ask:
+
+- **Closed places are hidden from every list**, not only nearest: search, where, category, the
+  rating chips. `render()` drops them unless `state.showClosed`; `#closedNote` under the count
+  says *N permanently closed not shown · show them* and one tap lists them again in red
+  (*hide them* puts them away; the clear-all `×` resets it). Still **never deleted**: the row
+  stays in the workbook, the detail sheet, ordered page, global log and `reopen this place`
+  are unchanged, and nearest never shows them at all. This replaces the 2026.11.12-1 line
+  "still shown in search as records".
+- **`parseHours()` reads `Su-Th 11:00-21:00,Fr-Sa 11:00-22:00`** (review item 7 of 2026.12.12-2):
+  a comma straight after a time or `off` and followed by a day starts a new rule. Most of the
+  33 rows shown as written now get an open/opens label.
+- The empty-list line mentions where (review item 9).
+
+Tests: 197 checks.
+

@@ -336,8 +336,17 @@ const check = (name, fn) => {
     if(!a.w.eval("isClosed(venues.find(v => v.name === 'Bellota'))")) throw new Error('not read as closed');
     if(a.w.eval("isClosed(venues.find(v => v.name === 'Zuni Cafe'))")) throw new Error('open row read as closed');
   });
-  check('list keeps it, in red, with a tag', () => {
-    a.w.eval("state.query = 'a'; render();");
+  check('the list hides it and says so', () => {
+    a.w.eval("state.query = 'a'; state.showClosed = false; render();");
+    const items = [...a.w.document.querySelectorAll('#list .item')];
+    if(items.some(e => /Bellota/.test(e.textContent))) throw new Error('closed place still listed');
+    if(!items.some(e => /Zuni/.test(e.textContent))) throw new Error('open place missing');
+    const note = a.$('closedNote');
+    if(note.style.display === 'none' || !/1 permanently closed not shown/.test(note.textContent)) throw new Error('no count line: ' + note.textContent);
+    if(a.w.eval('venues.length') !== 2) throw new Error('a row was dropped from the model');
+  });
+  check('one tap shows it again, in red, with a tag', () => {
+    a.click(a.$('closedShow'));
     const el = [...a.w.document.querySelectorAll('#list .item')].find(e => /Bellota/.test(e.textContent));
     if(!el) throw new Error('closed place dropped from the list');
     if(!el.className.includes('closed')) throw new Error('no closed class');
@@ -421,7 +430,7 @@ const check = (name, fn) => {
   const tag = el => el && el.querySelector('.closedtag');
 
   check('the list shows the label', () => {
-    a.w.eval("state.query = 'bellota'; render();");
+    a.w.eval("state.query = 'bellota'; state.showClosed = true; render();");
     const el = [...a.w.document.querySelectorAll('#list .item')].find(x => /Bellota/.test(x.textContent));
     if(!tag(el)) throw new Error('no label in the list');
   });
@@ -473,9 +482,23 @@ const check = (name, fn) => {
     if(shown.includes('Bellota')) throw new Error('closed favourite still listed: ' + JSON.stringify(shown));
     if(!shown.includes('Sociale')) throw new Error('open favourite missing: ' + JSON.stringify(shown));
   });
-  check('an unfiltered search still finds the record', () => {
-    a.w.eval("state.ratings = new Set(); state.query = 'bellota'; render();");
+  check('a search for a closed place lists nothing but the count line', () => {
+    a.w.eval("state.ratings = new Set(); state.query = 'bellota'; state.showClosed = false; render();");
+    if(names().includes('Bellota')) throw new Error('closed place listed: ' + JSON.stringify(names()));
+    if(!/1 permanently closed not shown/.test(a.$('closedNote').textContent)) throw new Error(a.$('closedNote').textContent);
+  });
+  check('show them brings the record back', () => {
+    a.click(a.$('closedShow'));
     if(!names().includes('Bellota')) throw new Error('record lost from search: ' + JSON.stringify(names()));
+    if(!/hide them/.test(a.$('closedNote').textContent)) throw new Error(a.$('closedNote').textContent);
+  });
+  check('the where box hides closed places too', () => {
+    a.w.eval("state.query = ''; state.where = 'san francisco'; state.showClosed = false; render();");
+    const n = names();
+    if(n.includes('Bellota') || n.includes('Bar Brucato')) throw new Error('closed listed under where: ' + JSON.stringify(n));
+    if(!n.includes('Sociale')) throw new Error('open place missing: ' + JSON.stringify(n));
+    if(!/2 permanently closed not shown/.test(a.$('closedNote').textContent)) throw new Error(a.$('closedNote').textContent);
+    a.w.eval("state.where = ''; render();");
   });
   check('the dice never picks a closed place', () => {
     a.w.eval("state.query = ''; state.ratings = new Set(); render();");
@@ -1080,6 +1103,9 @@ const check = (name, fn) => {
   expect('hours: the clock is Pacific wherever the device is', label('Mo-Su 08:00-15:30', '2026-11-12T23:20:00Z'), 'open until 3:30 pm');
   expect('hours: syntax it does not understand makes no claim', label('Apr-Oct: Mo-Su 10:00-18:00', '2026-11-12T23:00:00Z'), '');
   expect('hours: nothing stored, nothing said', label('', '2026-11-12T23:00:00Z'), '');
+  expect('hours: day groups joined by a bare comma', label('Su-Th 11:00-21:00,Fr-Sa 11:00-22:00', '2026-11-14T05:30:00Z'), 'open until 10 pm');
+  expect('hours: a bare comma between groups, the earlier group', label('Su-Th 11:00-21:00,Fr-Sa 11:00-22:00', '2026-11-13T04:30:00Z'), 'open until 9 pm');
+  expect('hours: a comma between spans is still one day', label('Mo-Fr 11:30-14:00,17:00-22:00', '2026-11-12T23:00:00Z'), 'opens 5 pm');
   expect('hours: a closed place has no hours line', label('24/7', '2026-11-12T23:00:00Z', 'closed 2026'), '');
 }
 
